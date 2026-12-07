@@ -66,5 +66,43 @@
    "slug": "wing",
    "company": "Wing"
   }
+ ],
+ "_skip_note": "Boards feed.py auto-discovers from old Simplify URLs but that now return 404 (company moved ATS). Checked 2026-12-07 in a browser. Remove a line here to poll it again.",
+ "skip": [
+  {
+   "ats": "greenhouse",
+   "slug": "appliedintuition",
+   "company": "Applied Intuition"
+  },
+  {
+   "ats": "lever",
+   "slug": "simberobotics",
+   "company": "Simbe Robotics"
+  },
+  {
+   "ats": "lever",
+   "slug": "mbrdna",
+   "company": "Mercedes-Benz R&D North America"
+  },
+  {
+   "ats": "lever",
+   "slug": "machinalabs",
+   "company": "Machina Labs"
+  },
+  {
+   "ats": "ashby",
+   "slug": "the-robotics-company",
+   "company": "The Robotics Company"
+  },
+  {
+   "ats": "ashby",
+   "slug": "verne%20robotics",
+   "company": "Verne Robotics"
+  },
+  {
+   "ats": "ashby",
+   "slug": "f7d8749a-72d6-407c-bf98-292ea630c73a",
+   "company": "(Ashby org id)"
+  }
  ]
 }
