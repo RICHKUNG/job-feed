@@ -25,6 +25,10 @@ SIMPLIFY_URL = "https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Intern
 VANSH_URL = "https://raw.githubusercontent.com/vanshb03/Summer2027-Internships/dev/.github/scripts/listings.json"
 SEASON_START = dt.datetime(2026, 8, 1, tzinfo=dt.timezone.utc).timestamp()  # Summer 2027 postings start here
 UA = {"User-Agent": "kung-job-feed (personal job search; github.com/RICHKUNG)"}
+# Workday's older pods (wd1/wd3/wd5) started rejecting the bot UA above in Dec 2026, while the
+# newer pods and a normal browser still get 200. Send what the careers page itself sends.
+WD_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                       "Chrome/131.0.0.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9"}
 
 # --- hard drops: certainly not KUNG's kind of job ---
 HARD_JUNK = re.compile(
@@ -99,10 +103,11 @@ def norm(s):
     return re.sub(r"[^a-z0-9+]+", " ", s).strip()
 
 
-def get(url, timeout=25, tries=2, body=None):
-    data, hdr = None, UA
+def get(url, timeout=25, tries=2, body=None, headers=None):
+    base = headers or UA
+    data, hdr = None, base
     if body is not None:
-        data, hdr = json.dumps(body).encode(), {**UA, "Content-Type": "application/json", "Accept": "application/json"}
+        data, hdr = json.dumps(body).encode(), {**base, "Content-Type": "application/json", "Accept": "application/json"}
     for i in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=hdr), timeout=timeout) as r:
@@ -203,7 +208,8 @@ def fetch_workday(slug):
     now, out, offset, total = time.time(), [], 0, None
     while offset < (total if total is not None else 1) and offset < 400:
         r = json.loads(get(f"{host}/wday/cxs/{tenant}/{site}/jobs",
-                           body={"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": "intern"}))
+                           body={"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": "intern"},
+                           headers={**WD_UA, "Origin": host, "Referer": f"{host}/{site}"}))
         if total is None:
             total = r.get("total") or 0
         posts = r.get("jobPostings") or []
@@ -492,8 +498,11 @@ def main():
     if not a.no_ats:
         boards = discover_boards(simplify)
         try:
-            for b in json.load(open(os.path.join(HERE, "boards.json"), encoding="utf-8"))["boards"]:
+            cfg = json.load(open(os.path.join(HERE, "boards.json"), encoding="utf-8"))
+            for b in cfg["boards"]:
                 boards[(b["ats"], b["slug"].lower())] = b["company"]
+            for b in cfg.get("skip", []):  # dead boards (404) that Simplify's old URLs keep re-discovering
+                boards.pop((b["ats"], b["slug"].lower()), None)
         except Exception as e:
             errors.append(f"boards.json: {e}")
         seen_path = os.path.join(os.path.dirname(os.path.abspath(a.out)), "workday_seen.json")
@@ -505,7 +514,7 @@ def main():
             try:
                 ats_rows += fetch_board(ats, slug, co)
             except Exception as e:
-                errors.append(f"{ats}/{slug}: {type(e).__name__}")
+                errors.append(f"{ats}/{slug}: {type(e).__name__} {getattr(e, 'code', '')}".rstrip())
             time.sleep(0.2)
         if WD_SEEN:
             os.makedirs(os.path.dirname(seen_path), exist_ok=True)
