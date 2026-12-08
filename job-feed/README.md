@@ -4,7 +4,7 @@ Daily candidate feed for the `job-hunt` Claude skill. GitHub Actions runs `feed.
 and commits `data/job-feed/feed.json`; the skill only **reads** that file (scheduled Claude runs
 may not execute code pulled from a repo, but reading data is fine).
 
-- Sources: SimplifyJobs + vanshb03 Summer 2027 lists, plus Greenhouse / Lever / Ashby / Workday public
+- Sources: SimplifyJobs + vanshb03 Summer 2027 lists, plus Greenhouse / Lever / Ashby / Workday / SmartRecruiters public
   job-board APIs of AV and robotics companies (`boards.json` + boards discovered from Simplify URLs).
 - Filter: the loose two-tier filter that used to live in the skill appendix (`hunt_v3.py`), plus a fix
   for postings Simplify mislabels as "Summer 2026".
