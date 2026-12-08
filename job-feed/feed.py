@@ -4,7 +4,7 @@
 Sources (merged, de-duplicated):
   1. SimplifyJobs/Summer2027-Internships  listings.json
   2. vanshb03/Summer2027-Internships      listings.json  (roles Simplify does not carry)
-  3. Public ATS job-board APIs (Greenhouse / Lever / Ashby / Workday) of AV and robotics companies.
+  3. Public ATS job-board APIs (Greenhouse / Lever / Ashby / Workday / SmartRecruiters) of AV and robotics companies.
      Boards come from boards.json plus any board slug seen in Simplify URLs of AV/robot companies.
 
 Filter = the loose two-tier hunt_v3 filter (core -> read JD, triage -> Claude title triage), with one fix:
@@ -47,7 +47,9 @@ INCLUDE = re.compile(
     r"sensor|locali[sz]ation|mapping|motion planning|path planning|trajectory|planning and control|"
     r"\bcontrols?\b|navigation|manipulat|embodied|embedded|firmware|onboard|on-board|rtos|real[- ]time|"
     r"adas|avionics|flight software|simulation|drone|uav|mechatronic|vehicle software|driver assist|"
-    r"calibrat|middleware|sensor fusion|point cloud|driving|automotive|prediction|planner|"
+    # sensor calibration only: a bare "calibrat" also caught engine / powertrain calibration (2026-12-07 HATCI)
+    r"(?:sensor|camera|lidar|radar|imu|extrinsic|intrinsic)s? calibrat|calibrat\w* (?:of )?(?:sensors?|cameras?|lidars?)|"
+    r"middleware|sensor fusion|point cloud|driving|automotive|prediction|planner|"
     r"(?:mission|behavior|route) planning|world model|physical ai|\bros\b|c\+\+|edge ai|on-device|"
     r"kinematic|actuator|mobility", re.I)
 ENG_TITLE = re.compile(r"software|engineer|developer|firmware|machine learning|\bml\b|\bai\b|"
@@ -68,7 +70,7 @@ ROBOT_CO = re.compile(
     r"carbon robotics|monarch tractor|bonsai|saildrone|sea machines|reliable robotics|merlin labs|"
     r"joby|archer aviation|wisk|skyryse|shield ai|anduril|field ai|collaborative robotics|the bot company|"
     r"verity|brain corp|nimble|formant|viam|foxglove|nvidia|qualcomm|ambarella|stryker|medtronic|"
-    r"caterpillar|komatsu|cnh|agco|oshkosh|amazon robotics|x development|wing\b", re.I)
+    r"caterpillar|komatsu|cnh|agco|oshkosh|amazon robotics|x development|^wing\b", re.I)  # ^: not "Red Wing Shoe"
 SOFT_JUNK = re.compile(  # at AV/robot companies these go to triage instead of core
     r"data engineer|data scien|analytics|cloud|frontend|front-end|full ?stack|mobile|\bui\b|\bux\b|\bit\b|"
     r"information security|cyber|rtl|asic|vlsi|physical design|circuit|mixed signal|analog|"
@@ -77,7 +79,8 @@ SOFT_JUNK = re.compile(  # at AV/robot companies these go to triage instead of c
     r"exterior|compiler|motorsport|certification|technician|mechanical|electrical|test engineer|"
     r"\bhardware\b(?![- ]in[- ]the[- ]loop)|wireless|\brf\b|antenna|product operations|data analy|data governance|"
     r"logistics|change management|commerciali[sz]ation|depot|facilities|carflow|performance analysis|\bhvp\b|"
-    r"product owner|field operations|quality (?:engineer|assurance)", re.I)
+    r"product owner|field operations|quality (?:engineer|assurance)|"
+    r"engine calibration|powertrain|emission|fuel economy|drivability|durability|\bnvh\b|charging", re.I)
 TITLE_OFF = re.compile(
     r"electrical|\bhardware\b(?![- ]in[- ]the[- ]loop)|wireless|\brf\b|antenna|test engineer|"
     r"product operations|cloud platform|full ?stack|mechanical", re.I)
@@ -153,7 +156,14 @@ BOARD_RE = [("greenhouse", re.compile(r"(?:boards|job-boards)(?:\.eu)?\.greenhou
             ("lever", re.compile(r"jobs\.lever\.co/([a-z0-9_.-]+)", re.I)),
             ("ashby", re.compile(r"jobs\.ashbyhq\.com/([a-z0-9_.%-]+)", re.I)),
             # Workday slug = tenant/wdN/site, e.g. aptiv/wd5/aptiv_careers
-            ("workday", re.compile(r"([a-z0-9-]+\.wd\d+)\.myworkdayjobs\.com/(?:[a-z]{2}-[a-z]{2}/)?([a-z0-9_-]+)", re.I))]
+            ("workday", re.compile(r"([a-z0-9-]+\.wd\d+)\.myworkdayjobs\.com/(?:[a-z]{2}-[a-z]{2}/)?([a-z0-9_-]+)", re.I)),
+            # SmartRecruiters company identifier, e.g. jobs.smartrecruiters.com/Intuitive/744000...
+            ("smartrecruiters", re.compile(r"jobs\.smartrecruiters\.com/([a-z0-9_-]+)/", re.I))]
+
+
+def slug_key(ats, slug):
+    """SmartRecruiters identifiers keep their case (BoschGroup); the other ATS slugs are lowercased."""
+    return slug if ats == "smartrecruiters" else slug.lower()
 INTERN = re.compile(r"\bintern(?:ship)?s?\b|\bco-?op\b", re.I)
 OFF_SEASON = re.compile(r"\b(fall|autumn|winter|spring)\b", re.I)
 
@@ -174,7 +184,7 @@ def discover_boards(simplify):
                     continue
                 found.setdefault((ats, m.group(1).replace(".", "/").lower() + "/" + m.group(2)), co)
             elif m.group(1).lower() not in ("embed", "jobs"):
-                found.setdefault((ats, m.group(1).lower()), co)
+                found.setdefault((ats, slug_key(ats, m.group(1))), co)
     return found
 
 
@@ -235,6 +245,33 @@ def fetch_workday(slug):
     return out
 
 
+def fetch_smartrecruiters(slug):
+    """Public Posting API: GET /v1/companies/{id}/postings?q=intern, paged by offset (limit max 100)."""
+    out, offset, total = [], 0, None
+    while offset < (total if total is not None else 1) and offset < 400:
+        r = json.loads(get(f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?q=intern&limit=100&offset={offset}"))
+        if total is None:
+            total = r.get("totalFound") or 0
+        posts = r.get("content") or []
+        if not posts:
+            break
+        for j in posts:
+            l = j.get("location") or {}
+            loc = ", ".join(p for p in (l.get("city"), l.get("region")) if p)
+            if (l.get("country") or "").lower() == "us":
+                loc = (loc + ", " if loc else "") + "United States"
+            elif l.get("country"):
+                loc = (loc + ", " if loc else "") + l["country"].upper()
+            if l.get("remote"):
+                loc = (loc + " (remote)").strip()
+            posted = ts(j.get("releasedDate"))
+            out.append((str(j.get("id")), j.get("name"), f"https://jobs.smartrecruiters.com/{slug}/{j.get('id')}",
+                        [loc], posted, posted))
+        offset += len(posts)
+        time.sleep(0.3)
+    return out
+
+
 def fetch_board(ats, slug, company):
     out = []
     if ats == "workday":
@@ -255,6 +292,8 @@ def fetch_board(ats, slug, company):
             if j.get("employmentType") == "Intern" and not INTERN.search(title):
                 title += " (Intern)"
             out.append((j.get("id"), title, j.get("jobUrl"), [j.get("location") or ""], ts(j.get("publishedAt")), ts(j.get("publishedAt"))))
+    elif ats == "smartrecruiters":
+        out = fetch_smartrecruiters(slug)
     rows = []
     for jid, title, url, locs, posted, upd in out:
         title = title or ""
@@ -500,9 +539,9 @@ def main():
         try:
             cfg = json.load(open(os.path.join(HERE, "boards.json"), encoding="utf-8"))
             for b in cfg["boards"]:
-                boards[(b["ats"], b["slug"].lower())] = b["company"]
+                boards[(b["ats"], slug_key(b["ats"], b["slug"]))] = b["company"]
             for b in cfg.get("skip", []):  # dead boards (404) that Simplify's old URLs keep re-discovering
-                boards.pop((b["ats"], b["slug"].lower()), None)
+                boards.pop((b["ats"], slug_key(b["ats"], b["slug"])), None)
         except Exception as e:
             errors.append(f"boards.json: {e}")
         seen_path = os.path.join(os.path.dirname(os.path.abspath(a.out)), "workday_seen.json")
