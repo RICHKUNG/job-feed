@@ -1,5 +1,5 @@
 {
- "_note": "Extra ATS boards to poll every day, on top of the ones feed.py discovers from Simplify URLs of AV / robotics companies. ats = greenhouse | lever | ashby | workday. Workday slug = tenant/wdN/site (from a URL like https://aptiv.wd5.myworkdayjobs.com/aptiv_careers). To add a company, add one line here.",
+ "_note": "Extra ATS boards to poll every day, on top of the ones feed.py discovers from Simplify URLs of AV / robotics companies. ats = greenhouse | lever | ashby | workday | smartrecruiters. SmartRecruiters slug = company identifier, case kept (from a URL like https://jobs.smartrecruiters.com/Intuitive/744000...). Workday slug = tenant/wdN/site (from a URL like https://aptiv.wd5.myworkdayjobs.com/aptiv_careers). To add a company, add one line here.",
  "boards": [
   {
    "ats": "greenhouse",
